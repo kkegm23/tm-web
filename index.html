@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1f6b49">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="T:M">
+  <title>T:M</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon-192.png">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <header class="top">
+    <span class="brand no-tr">T:M</span>
+    <button id="sync" class="sync"></button>
+    <span id="acct"></span>
+  </header>
+  <main id="main"></main>
+  <nav id="tabs" class="tabs"></nav>
+  <script src="config.js"></script>
+  <script src="i18n/en.js"></script>
+  <script src="i18n/ja.js"></script>
+  <script src="i18n/zh.js"></script>
+  <script src="i18n/es.js"></script>
+  <script src="i18n/de.js"></script>
+  <script src="i18n/ru.js"></script>
+  <script src="i18n/i18n.js"></script>
+  <script src="sync-merge.js"></script>
+  <script src="https://accounts.google.com/gsi/client" async></script>
+  <script src="app.js"></script>
+</body>
+</html>
