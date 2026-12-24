@@ -37,7 +37,10 @@
   const inCat = (x) => !x.category || x.category === CAT();
 
   // ───────── 구글 로그인 (Google Identity Services) ─────────
-  let token = null;
+  // 로그인 열쇠(1시간짜리)를 이 기기에 보관해서, 새로고침해도 다시 로그인하지 않게
+  let token = load('tmw-token');
+  if (token && !(token.value && Date.now() < token.until)) token = null;
+  const keepToken = () => { if (token) store('tmw-token', token); else localStorage.removeItem('tmw-token'); };
   let tokenClient = null;
   function initAuth() {
     if (!window.google || !google.accounts || !CFG.webClientId) return false;
@@ -48,6 +51,7 @@
       callback: (r) => {
         if (r && r.access_token) {
           token = { value: r.access_token, until: Date.now() + (Number(r.expires_in || 3600) - 60) * 1000 };
+          keepToken();
           localStorage.setItem(LS.signed, '1');
           pendingAuth.forEach((f) => f(true));
         } else pendingAuth.forEach((f) => f(false));
@@ -70,13 +74,14 @@
   function signOut() {
     if (token && window.google) google.accounts.oauth2.revoke(token.value, () => {});
     token = null;
+    keepToken();
     localStorage.removeItem(LS.signed);
     render();
   }
   async function api(method, url, body, headers) {
     if (!signedIn()) throw new Error('signed-out');
     const r = await fetch(url, { method, body, headers: Object.assign({ Authorization: 'Bearer ' + token.value }, headers || {}) });
-    if (r.status === 401) { token = null; throw new Error('signed-out'); }
+    if (r.status === 401) { token = null; keepToken(); throw new Error('signed-out'); }
     if (!r.ok) {
       const t = await r.text().catch(() => '');
       if (r.status === 403 && /insufficient|scope|PERMISSION/i.test(t)) throw new Error('no-drive-permission');
@@ -138,7 +143,7 @@
       setSync('ok');
     } catch (e) {
       sync.error = e.message;
-      if (e.message === 'no-drive-permission') { token = null; localStorage.removeItem(LS.signed); }
+      if (e.message === 'no-drive-permission') { token = null; keepToken(); localStorage.removeItem(LS.signed); }
       setSync(e.message === 'signed-out' ? 'out' : 'err');
     } finally {
       sync.busy = false;
@@ -1023,7 +1028,10 @@
     // 예전에 로그인했으면 조용히 다시 연결 시도
     const tryAuth = () => {
       if (!window.google || !google.accounts) { setTimeout(tryAuth, 300); return; }
-      if (localStorage.getItem(LS.signed)) signIn(true).then((ok) => { if (ok) runSync(); else setSync('out'); });
+      initAuth();
+      if (signedIn()) { runSync(); return; }
+      // 1시간이 지나 열쇠가 끝났으면 버튼 한 번만 누르면 다시 연결 (계정 고르기 없이 바로 닫힘)
+      if (localStorage.getItem(LS.signed)) setSync('out');
     };
     tryAuth();
     if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
