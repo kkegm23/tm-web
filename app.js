@@ -75,14 +75,19 @@
     if (!signedIn()) throw new Error('signed-out');
     const r = await fetch(url, { method, body, headers: Object.assign({ Authorization: 'Bearer ' + token.value }, headers || {}) });
     if (r.status === 401) { token = null; throw new Error('signed-out'); }
-    if (!r.ok) throw new Error('drive ' + r.status);
+    if (!r.ok) {
+      const t = await r.text().catch(() => '');
+      if (r.status === 403 && /insufficient|scope|PERMISSION/i.test(t)) throw new Error('no-drive-permission');
+      if (r.status === 403 && /accessNotConfigured|has not been used|disabled/i.test(t)) throw new Error('drive-api-off');
+      throw new Error('drive ' + r.status + ' ' + t.slice(0, 120));
+    }
     return r;
   }
   let fileId = null;
   async function findFile() {
     if (fileId) return fileId;
     const q = encodeURIComponent(`name='${FILE_NAME}'`);
-    const j = await (await api('GET', `https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=${q}&fields=files(id)&orderBy=modifiedTime desc`)).json();
+    const j = await (await api('GET', `https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=${q}&fields=files(id,createdTime)&orderBy=createdTime`)).json();
     fileId = j.files && j.files.length ? j.files[0].id : null;
     return fileId;
   }
@@ -124,10 +129,14 @@
       const localChanged = !tmSync.eq(merged, local) || !data;
       if (localChanged && editing()) { sync.busy = false; sync.timer = setTimeout(runSync, 2500); setSync('wait'); return; }
       if (localChanged) { data = ensure(tmSync.withLocal(JSON.parse(JSON.stringify(merged)), data)); store(LS.data, data); render(); }
-      if (!remote || !tmSync.eq(merged, tmSync.forSync(remote))) await upload(merged);
+      // 핸드폰에 아직 아무 기록도 없고 드라이브도 비어 있으면 빈 파일을 올리지 않음 (PC가 먼저 올리게)
+      const empty = !remote && !(merged.todos && merged.todos.length) && !(merged.memos && merged.memos.length) && !Object.keys(merged.diary || {}).length && !(merged.habits && merged.habits.length);
+      if (!empty && (!remote || !tmSync.eq(merged, tmSync.forSync(remote)))) await upload(merged);
       store(LS.base, merged);
       setSync('ok');
     } catch (e) {
+      sync.error = e.message;
+      if (e.message === 'no-drive-permission') { token = null; localStorage.removeItem(LS.signed); }
       setSync(e.message === 'signed-out' ? 'out' : 'err');
     } finally {
       sync.busy = false;
@@ -139,6 +148,10 @@
     const b = $('sync');
     const map = { sync: '☁ 동기화 중...', ok: '☁ 동기화됨', wait: '☁ 입력이 끝나면 동기화', err: '☁ 동기화 실패 (눌러서 다시)', out: '☁ 다시 로그인', '': '' };
     b.textContent = map[s] || '';
+    if (s === 'err') {
+      const e = sync.error || '';
+      b.textContent = '☁ ' + (e === 'no-drive-permission' ? '드라이브 권한이 꺼져 있습니다. 다시 로그인하면서 체크해 주세요.' : e === 'drive-api-off' ? 'Google Drive API가 꺼져 있습니다.' : '동기화 실패: ' + e);
+    }
     b.className = 'sync ' + s;
   }
   setInterval(() => { if (signedIn() && !document.hidden) runSync(); }, 45000);
