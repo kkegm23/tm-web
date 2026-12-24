@@ -279,11 +279,21 @@
 
   // ───────── 화면 ─────────
   const ui = { tab: localStorage.getItem('tmw-tab') || 'todo', folder: '', month: fmt(new Date()).slice(0, 7), sel: today(), memo: null, diary: today() };
-  const TABS = [['todo', '✅', '할 일'], ['calendar', '📅', '캘린더'], ['memo', '📝', '메모'], ['diary', '📔', '일기'], ['more', '☰', '더보기']];
-  const MORE_KEYS = ['habit', 'journal', 'ledger', 'goal', 'time'];
+  // 화면 목록 — 아래 탭 4개는 사용자가 고르고, 나머지는 더보기에
+  const ALL = [['todo', '✅', '할 일'], ['calendar', '📅', '캘린더'], ['memo', '📝', '메모'], ['diary', '📔', '일기'], ['habit', '🌱', '습관'], ['journal', '📒', '업무일지'], ['ledger', '💰', '가계부'], ['goal', '🎯', '목표'], ['time', '⏱', '시간 기록']];
+  const DEFAULT_TABS = ['todo', 'calendar', 'memo', 'diary'];
+  // 이 기기에서만 쓰는 화면 설정 (언어·밝기·색·아래 탭)
+  const view = Object.assign({ theme: 'auto', color: '', tabs: DEFAULT_TABS }, load('tmw-view') || {});
+  view.tabs = (Array.isArray(view.tabs) ? view.tabs : DEFAULT_TABS).filter((k) => ALL.some(([x]) => x === k)).slice(0, 4);
+  if (!view.tabs.length) view.tabs = DEFAULT_TABS.slice();
+  const saveView = () => store('tmw-view', view);
+  let MORE_KEYS = [];
+  const barTabs = () => view.tabs.map((k) => ALL.find(([x]) => x === k));
+  const moreTabs = () => ALL.filter(([k]) => !view.tabs.includes(k));
   function go(k) { ui.tab = k; localStorage.setItem('tmw-tab', k); ui.memo = null; render(); $('main').scrollTop = 0; }
 
   function render() {
+    applyView();
     const main = $('main');
     const a = document.activeElement;
     if (a && a.closest && a.closest('#main') && (a.isContentEditable || a.tagName === 'TEXTAREA') && main.dataset.tab === ui.tab) return; // 쓰는 중엔 그대로
@@ -313,21 +323,13 @@
   function menuSheet() {
     const bg = el('div', 'sheet-bg');
     const s = el('div', 'sheet');
-    const lang = el('select', 'no-tr');
-    for (const [c, n] of tmI18n.LANGS) lang.appendChild(new Option(n, c));
-    lang.value = tmI18n.lang;
-    lang.addEventListener('change', () => { tmI18n.set(lang.value); location.reload(); });
-    const lrow = el('label', 'sheet-row');
-    lrow.append(el('span', null, '언어'), lang);
     const now = el('button', null, '지금 동기화');
     now.addEventListener('click', () => { bg.remove(); runSync(); });
     const out = el('button', 'danger', '로그아웃');
     out.addEventListener('click', () => { if (confirm('로그아웃할까요? 이 핸드폰에 저장된 기록은 지워지지 않습니다.')) { bg.remove(); signOut(); } });
     const close = el('button', null, '닫기');
     close.addEventListener('click', () => bg.remove());
-    const pv = el('a', 'sheet-link', '개인정보처리방침');
-    pv.href = 'privacy.html';
-    s.append(lrow, now, out, pv, close);
+    s.append(now, out, close);
     bg.appendChild(s);
     bg.addEventListener('click', (e) => { if (e.target === bg) bg.remove(); });
     document.body.appendChild(bg);
@@ -578,10 +580,9 @@
   }
 
   // ───────── 더보기 ─────────
-  const MORE = [['habit', '🌱', '습관'], ['journal', '📒', '업무일지'], ['ledger', '💰', '가계부'], ['goal', '🎯', '목표'], ['time', '⏱', '시간 기록']];
   function renderMore(main) {
     const g = el('div', 'more-grid');
-    for (const [k, icon, label] of MORE) {
+    for (const [k, icon, label] of moreTabs()) {
       const b = el('button', 'more-tile');
       b.append(el('span', 'ti', icon), el('span', null, label));
       b.addEventListener('click', () => go(k));
@@ -1012,17 +1013,101 @@
     main.appendChild(card);
   }
 
-  // ───────── 시작 ─────────
-  function start() {
-    if (data) data = ensure(data);
+  // ───────── 설정 (이 기기) ─────────
+  const PRESETS = ['#3b6fd6', '#2e9e6b', '#7c5cd6', '#e0663f', '#d4922a', '#1f9bb0', '#d64b8a', '#4a5568'];
+  const hexRgb = (h) => { const n = parseInt(String(h).replace('#', ''), 16) || 0; return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+  const mix = (h, t) => '#' + hexRgb(h).map((v) => Math.round(v * (1 - t)).toString(16).padStart(2, '0')).join('');
+  function isDark() { return view.theme === 'dark' || (view.theme === 'auto' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches); }
+  function applyView() {
+    const root = document.documentElement;
+    if (view.theme === 'auto') delete root.dataset.theme; else root.dataset.theme = view.theme;
+    const c = view.color || (data && data.settings && data.settings.theme && data.settings.theme.personal) || '#2e9e6b';
+    const [r, g, b] = hexRgb(c);
+    root.style.setProperty('--accent', c);
+    root.style.setProperty('--accent-d', mix(c, 0.33));
+    root.style.setProperty('--accent-bg', `rgba(${r}, ${g}, ${b}, ${isDark() ? 0.22 : 0.12})`);
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.content = mix(c, 0.33);
+  }
+  function buildTabs() {
     const tabs = $('tabs');
-    for (const [k, icon, label] of TABS) {
+    tabs.replaceChildren();
+    for (const [k, icon, label] of [...barTabs(), ['more', '☰', '더보기']]) {
       const b = el('button', null);
       b.dataset.tab = k;
       b.append(el('span', 'ti', icon), el('span', 'tl', label));
       b.addEventListener('click', () => go(k));
       tabs.appendChild(b);
     }
+    MORE_KEYS = moreTabs().map(([k]) => k);
+  }
+  function settingsSheet() {
+    const bg = el('div', 'sheet-bg');
+    const s = el('div', 'sheet');
+    const draw = () => {
+      s.replaceChildren();
+      const lang = el('select', 'no-tr');
+      for (const [c, n] of tmI18n.LANGS) lang.appendChild(new Option(n, c));
+      lang.value = tmI18n.lang;
+      lang.addEventListener('change', () => { tmI18n.set(lang.value); location.reload(); });
+      const lrow = el('label', 'sheet-row');
+      lrow.append(el('span', null, '언어'), lang);
+      s.appendChild(lrow);
+      s.appendChild(el('h3', null, '화면'));
+      const seg = el('div', 'seg');
+      for (const [k, label] of [['auto', '기기 설정 따라가기'], ['light', '밝게'], ['dark', '어둡게']]) {
+        const b = el('button', view.theme === k ? 'on' : '', label);
+        b.addEventListener('click', () => { view.theme = k; saveView(); applyView(); draw(); });
+        seg.appendChild(b);
+      }
+      s.appendChild(seg);
+      s.appendChild(el('h3', null, '테마 색'));
+      const sw = el('div', 'swatches');
+      const curC = view.color || (data && data.settings.theme && data.settings.theme.personal) || '#2e9e6b';
+      for (const c of PRESETS) {
+        const b = el('button', 'swatch' + (curC.toLowerCase() === c ? ' on' : ''));
+        b.style.background = c;
+        b.addEventListener('click', () => { view.color = c; saveView(); applyView(); draw(); });
+        sw.appendChild(b);
+      }
+      s.appendChild(sw);
+      s.appendChild(el('h3', null, '아래 탭'));
+      const picks = el('div', 'tab-picks');
+      for (const [k, icon, label] of ALL) {
+        const i = view.tabs.indexOf(k);
+        const b = el('button', 'tab-pick' + (i >= 0 ? ' on' : ''));
+        if (i >= 0) b.appendChild(el('span', 'ord', String(i + 1)));
+        b.append(icon + ' ', el('span', null, label));
+        b.addEventListener('click', () => {
+          if (i >= 0) { if (view.tabs.length > 1) view.tabs.splice(i, 1); }
+          else if (view.tabs.length < 4) view.tabs.push(k);
+          else { toast('4개까지 고를 수 있습니다.'); return; }
+          saveView();
+          buildTabs();
+          render();
+          draw();
+        });
+        picks.appendChild(b);
+      }
+      s.appendChild(picks);
+      const pv = el('a', 'sheet-link', '개인정보처리방침');
+      pv.href = 'privacy.html';
+      const close = el('button', null, '닫기');
+      close.addEventListener('click', () => bg.remove());
+      s.append(pv, close);
+    };
+    draw();
+    bg.appendChild(s);
+    bg.addEventListener('click', (e) => { if (e.target === bg) bg.remove(); });
+    document.body.appendChild(bg);
+  }
+
+  // ───────── 시작 ─────────
+  function start() {
+    if (data) data = ensure(data);
+    applyView();
+    buildTabs();
+    $('gear').addEventListener('click', settingsSheet);
     $('sync').addEventListener('click', async () => { if (!signedIn()) { if (await signIn(true)) runSync(); } else runSync(); });
     render();
     // 예전에 로그인했으면 조용히 다시 연결 시도
