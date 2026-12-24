@@ -841,5 +841,8 @@
 "인터넷 연결을 확인해 주세요.": "Please check your internet connection.",
 "드라이브 권한이 꺼져 있습니다. 다시 로그인하면서 체크해 주세요.": "Drive permission is off. Sign in again and check it.",
 "Google Drive API가 꺼져 있습니다.": "Google Drive API is turned off.",
-"동기화 실패: {0}": "Sync failed: {0}"
+"동기화 실패: {0}": "Sync failed: {0}",
+"더보기": "More",
+"‹ 더보기": "‹ More",
+"개인정보처리방침": "Privacy Policy"
 }; })(typeof window !== 'undefined' ? window : globalThis);

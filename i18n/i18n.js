@@ -52,12 +52,43 @@
     if (t !== s && exact[t] !== undefined) return s.replace(t, exact[t]);
     return null;
   }
+  // 앱 기록에서 사용자가 쓴 글을 모아, 그 글이면 true (최대 0.3초마다 다시 모음)
+  function userTextFrom(getData) {
+    const SKIPKEYS = new Set(['settings', 'boards', 'lastPages', 'pageTemplates', 'id', 'color', 'date', 'due', 'start', 'repeat', 'html', 'file', 'icon', 'type', 'kind', 'category', 'folder', 'mode']);
+    let set = new Set();
+    let built = 0;
+    function walk(v, depth) {
+      if (depth > 7 || v == null) return;
+      if (typeof v === 'string') {
+        if (!HANGUL.test(v)) return;
+        const t = v.trim();
+        if (t.length <= 300) set.add(t);
+        if (t.includes('\n')) for (const line of t.split('\n')) { const l = line.trim(); if (l) set.add(l); }
+        return;
+      }
+      if (Array.isArray(v)) { for (const x of v) walk(x, depth + 1); return; }
+      if (typeof v === 'object') for (const k of Object.keys(v)) { if (!SKIPKEYS.has(k)) walk(v[k], depth + 1); }
+    }
+    function build() { set = new Set(); built = Date.now(); try { walk(getData(), 0); } catch (e) { /* 무시 */ } }
+    return function (s) {
+      if (set.has(s)) return true;
+      if (Date.now() - built > 300) { build(); return set.has(s); }
+      return false;
+    };
+  }
+  // 사용자가 직접 쓴 글(할 일·메모·이름 등)은 번역하지 않음 — 앱이 tmUserText 로 알려줌
+  function isUser(s) {
+    const f = g.tmUserText;
+    if (typeof f !== 'function') return false;
+    try { return !!f(String(s).trim()); } catch (e) { return false; }
+  }
   function tr(s) {
     if (lang === 'ko' || s == null) return s;
     s = String(s);
     if (!HANGUL.test(s)) return s;
     let r = exactOf(s);
     if (r !== null) return r;
+    if (isUser(s)) return s;
     // 앞뒤 기호(이모지·숫자 등)를 뗀 가운데 글자
     const m = /^([^\p{L}]*)([\s\S]*?)([^\p{L}]*)$/u.exec(s);
     const mid = m && m[2] && (m[1] || m[3]) ? m[2] : null;
@@ -81,7 +112,7 @@
   }
 
   // ── 화면 글자 바꾸기 ──
-  const SKIP = 'textarea, input, script, style, [contenteditable="true"], .no-tr';
+  const SKIP = 'textarea, input, script, style, [contenteditable="true"], .no-tr, .tx';
   const ATTRS = ['title', 'placeholder', 'data-placeholder', 'aria-label'];
   const done = new WeakMap();
   function trText(n) {
@@ -130,6 +161,7 @@
   compile(saved || pickDefault());
   g.tmI18n = {
     LANGS,
+    userTextFrom,
     get lang() { return lang; },
     hasChosen: () => { try { return !!localStorage.getItem('tm-lang'); } catch (e) { return false; } },
     set(code) { try { localStorage.setItem('tm-lang', code); } catch (e) { /* */ } compile(code); },

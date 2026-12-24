@@ -21,10 +21,12 @@
   const load = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
   const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* 용량 */ } };
   let data = load(LS.data);
+  if (window.tmI18n && tmI18n.userTextFrom) window.tmUserText = tmI18n.userTextFrom(() => data);
   function ensure(d) {
     d = d || {};
-    for (const k of ['todos', 'memos', 'habits']) if (!Array.isArray(d[k])) d[k] = [];
-    if (!d.diary || typeof d.diary !== 'object') d.diary = {};
+    for (const k of ['todos', 'memos', 'habits', 'ledger', 'goals', 'bucket', 'timeline']) if (!Array.isArray(d[k])) d[k] = [];
+    for (const k of ['diary', 'journals', 'dayEval', 'focusAdd', 'ledgerCats']) if (!d[k] || typeof d[k] !== 'object') d[k] = {};
+    d.goals.forEach((g) => { if (!Array.isArray(g.steps)) g.steps = []; });
     d.folders = d.folders || {};
     for (const k of ['todo', 'memo', 'habit', 'goal', 'bucket']) if (!Array.isArray(d.folders[k])) d.folders[k] = [];
     d.settings = d.settings || {};
@@ -272,7 +274,9 @@
 
   // ───────── 화면 ─────────
   const ui = { tab: localStorage.getItem('tmw-tab') || 'todo', folder: '', month: fmt(new Date()).slice(0, 7), sel: today(), memo: null, diary: today() };
-  const TABS = [['todo', '✅', '할 일'], ['calendar', '📅', '캘린더'], ['memo', '📝', '메모'], ['diary', '📔', '일기'], ['habit', '🌱', '습관']];
+  const TABS = [['todo', '✅', '할 일'], ['calendar', '📅', '캘린더'], ['memo', '📝', '메모'], ['diary', '📔', '일기'], ['more', '☰', '더보기']];
+  const MORE_KEYS = ['habit', 'journal', 'ledger', 'goal', 'time'];
+  function go(k) { ui.tab = k; localStorage.setItem('tmw-tab', k); ui.memo = null; render(); $('main').scrollTop = 0; }
 
   function render() {
     const main = $('main');
@@ -281,9 +285,15 @@
     main.dataset.tab = ui.tab;
     main.replaceChildren();
     $('acct').replaceChildren(acctButton());
-    document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === ui.tab));
+    const onTab = MORE_KEYS.includes(ui.tab) ? 'more' : ui.tab;
+    document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === onTab));
     if (!data) { main.appendChild(welcome()); return; }
-    ({ todo: renderTodo, calendar: renderCal, memo: renderMemo, diary: renderDiary, habit: renderHabit }[ui.tab] || renderTodo)(main);
+    if (MORE_KEYS.includes(ui.tab)) {
+      const back = el('button', 'small back', '‹ 더보기');
+      back.addEventListener('click', () => go('more'));
+      main.appendChild(back);
+    }
+    ({ todo: renderTodo, calendar: renderCal, memo: renderMemo, diary: renderDiary, habit: renderHabit, more: renderMore, journal: renderJournal, ledger: renderLedger, goal: renderGoal, time: renderTime }[ui.tab] || renderTodo)(main);
   }
   function acctButton() {
     if (signedIn()) {
@@ -310,7 +320,9 @@
     out.addEventListener('click', () => { if (confirm('로그아웃할까요? 이 핸드폰에 저장된 기록은 지워지지 않습니다.')) { bg.remove(); signOut(); } });
     const close = el('button', null, '닫기');
     close.addEventListener('click', () => bg.remove());
-    s.append(lrow, now, out, close);
+    const pv = el('a', 'sheet-link', '개인정보처리방침');
+    pv.href = 'privacy.html';
+    s.append(lrow, now, out, pv, close);
     bg.appendChild(s);
     bg.addEventListener('click', (e) => { if (e.target === bg) bg.remove(); });
     document.body.appendChild(bg);
@@ -327,6 +339,9 @@
     lang.value = tmI18n.lang;
     lang.addEventListener('change', () => { tmI18n.set(lang.value); location.reload(); });
     box.appendChild(lang);
+    const pv = el('a', 'small-link', '개인정보처리방침');
+    pv.href = 'privacy.html';
+    box.appendChild(pv);
     return box;
   }
   function folderChips(kind, cur, onPick) {
@@ -545,7 +560,7 @@
     for (const h of list) {
       if (!h.log || typeof h.log !== 'object') h.log = {};
       const r = el('div', 'h-row');
-      r.appendChild(el('span', 'h-name', h.name));
+      r.appendChild(el('span', 'h-name no-tr', h.name));
       for (const ds of days) {
         const c = el('button', 'h-cell' + (h.log[ds] ? ' on' : ''), h.log[ds] ? '✓' : '');
         c.addEventListener('click', () => { if (h.log[ds]) delete h.log[ds]; else h.log[ds] = true; changed(); render(); });
@@ -557,6 +572,441 @@
     main.appendChild(tbl);
   }
 
+  // ───────── 더보기 ─────────
+  const MORE = [['habit', '🌱', '습관'], ['journal', '📒', '업무일지'], ['ledger', '💰', '가계부'], ['goal', '🎯', '목표'], ['time', '⏱', '시간 기록']];
+  function renderMore(main) {
+    const g = el('div', 'more-grid');
+    for (const [k, icon, label] of MORE) {
+      const b = el('button', 'more-tile');
+      b.append(el('span', 'ti', icon), el('span', null, label));
+      b.addEventListener('click', () => go(k));
+      g.appendChild(b);
+    }
+    main.appendChild(g);
+  }
+  function dayHead(main, d, onMove) {
+    const head = el('div', 'cal-head');
+    const prev = el('button', 'icon-btn', '◀');
+    prev.addEventListener('click', () => onMove(shiftDate(d, -1)));
+    const next = el('button', 'icon-btn', '▶');
+    next.addEventListener('click', () => onMove(shiftDate(d, 1)));
+    const mid = el('strong', null, `${Number(d.slice(5, 7))}/${Number(d.slice(8))} (${weekdayOf(d)})`);
+    head.append(prev, mid, next);
+    if (d !== today()) { const t = el('button', 'small', '오늘'); t.addEventListener('click', () => onMove(today())); head.appendChild(t); }
+    main.appendChild(head);
+  }
+  function toast(msg) {
+    const n = el('div', 'toast', msg);
+    document.body.appendChild(n);
+    setTimeout(() => n.remove(), 2200);
+  }
+
+  // ───────── 업무일지 ─────────
+  const HEADER = '<오늘 업무>';
+  const journalTpl = () => data.settings.journalTpl || '';
+  function isBlankJournal(text) {
+    const s = text.trim();
+    const tpl = journalTpl().trim();
+    return s === '' || (tpl && s === tpl) || s === HEADER || /^<오늘 업무>\s*\n\s*1\.$/.test(s);
+  }
+  function renderJournal(main) {
+    const d = ui.journal || (ui.journal = today());
+    dayHead(main, d, (x) => { ui.journal = x; render(); });
+    const ta = el('textarea', 'journal-ta');
+    ta.value = data.journals[d] || '';
+    ta.placeholder = '오늘 업무를 적으세요.';
+    const save = () => { if (isBlankJournal(ta.value)) delete data.journals[d]; else data.journals[d] = ta.value; changed(); };
+    ta.addEventListener('focus', () => {
+      if (ta.value.trim()) return;
+      const tpl = journalTpl();
+      ta.value = tpl || (HEADER + '\n1. ');
+      ta.selectionStart = ta.selectionEnd = ta.value.length;
+    });
+    ta.addEventListener('blur', () => { if (isBlankJournal(ta.value)) ta.value = ''; save(); });
+    ta.addEventListener('input', save);
+    // 번호 줄에서 줄바꿈하면 다음 번호를 자동으로
+    ta.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
+      const pos = ta.selectionStart;
+      const lineStart = ta.value.lastIndexOf('\n', pos - 1) + 1;
+      const line = ta.value.slice(lineStart, pos);
+      const m = line.match(/^(\s*)(\d+)\.\s?(.*)$/);
+      if (!m) return;
+      e.preventDefault();
+      if (!m[3].trim()) { ta.setRangeText('', lineStart, pos, 'end'); save(); return; }
+      ta.setRangeText(`\n${m[1]}${Number(m[2]) + 1}. `, pos, ta.selectionEnd, 'end');
+      save();
+    });
+    const done = [];
+    for (const t of data.todos) {
+      if (t.done && t.doneAt === d) done.push(t.text);
+      for (const h of t.history || []) if (h.doneAt === d) done.push(t.text);
+    }
+    const bar = el('div', 'btn-row');
+    const copy = el('button', 'primary', '카톡용 복사');
+    copy.addEventListener('click', async () => {
+      const lines = ta.value.replace(/\s+$/, '').split('\n');
+      while (lines.length && /^\d+\.\s*$/.test(lines[lines.length - 1])) lines.pop();
+      const text = lines.join('\n');
+      if (isBlankJournal(text)) { toast('복사할 내용이 없습니다.'); return; }
+      try { await navigator.clipboard.writeText(text); toast('복사됨'); } catch (err) { ta.select(); document.execCommand('copy'); toast('복사됨'); }
+    });
+    bar.appendChild(copy);
+    if (done.length) {
+      const ins = el('button', null, '일지에 넣기');
+      ins.addEventListener('click', () => {
+        let v = ta.value.trim() ? ta.value.replace(/\n\d+\.\s*$/, '') : HEADER;
+        let n = (v.match(/^\s*\d+\./gm) || []).length;
+        for (const tx of done) v += `\n${++n}. ${tx}`;
+        ta.value = v;
+        save();
+      });
+      bar.appendChild(ins);
+    }
+    main.append(ta, bar);
+    const dates = Object.keys(data.journals).filter((x) => x !== d).sort().reverse().slice(0, 30);
+    if (dates.length) {
+      main.appendChild(el('h3', 'sec', '작성한 날짜'));
+      const ul = el('ul', 'list');
+      for (const ds of dates) {
+        const li = el('li', 'row click');
+        const first = data.journals[ds].split('\n').map((l) => l.trim()).find((l) => l && l !== HEADER) || '';
+        li.append(el('span', 'when', shortDate(ds)), el('span', 'tx', first));
+        li.addEventListener('click', () => { ui.journal = ds; render(); main.scrollTop = 0; });
+        ul.appendChild(li);
+      }
+      main.appendChild(ul);
+    }
+  }
+
+  // ───────── 가계부 ─────────
+  const LEDGER_CATS = { out: ['식비', '카페·간식', '교통', '쇼핑', '생활', '주거·통신', '의료', '문화·여가', '경조사', '기타'], in: ['월급', '용돈', '부수입', '환급', '기타'] };
+  const won = (n) => `${Math.round(n).toLocaleString('ko-KR')}원`;
+  const toAmount = (v) => Number(String(v).replace(/[^\d]/g, '')) || 0;
+  function ledgerCats(type) {
+    const extra = (data.ledgerCats && data.ledgerCats[type]) || [];
+    return [...LEDGER_CATS[type], ...extra.filter((c) => !LEDGER_CATS[type].includes(c))];
+  }
+  function moneyInput(v) {
+    const i = el('input');
+    i.inputMode = 'numeric';
+    i.placeholder = '금액';
+    if (v) i.value = Number(v).toLocaleString('ko-KR');
+    i.addEventListener('input', () => { const n = toAmount(i.value); i.value = n ? n.toLocaleString('ko-KR') : ''; });
+    return i;
+  }
+  function ledgerSheet(item) {
+    const bg = el('div', 'sheet-bg');
+    const s = el('div', 'sheet');
+    let type = item ? item.type : (ui.lgType || 'out');
+    const seg = el('div', 'seg');
+    const cat = el('select');
+    const fillCats = () => { cat.replaceChildren(); ledgerCats(type).forEach((c) => cat.appendChild(new Option(c, c))); if (item && item.type === type) cat.value = item.cat; };
+    for (const [k, label] of [['out', '지출'], ['in', '수입']]) {
+      const b = el('button', type === k ? 'on' : '', label);
+      b.addEventListener('click', () => { type = k; seg.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); fillCats(); });
+      seg.appendChild(b);
+    }
+    fillCats();
+    const amount = moneyInput(item && item.amount);
+    const date = el('input');
+    date.type = 'date';
+    date.value = item ? item.date : (ui.month === today().slice(0, 7) ? today() : ui.month + '-01');
+    const memo = el('input');
+    memo.placeholder = '내용 (예: 점심 김밥)';
+    memo.value = item ? item.memo : '';
+    const ok = el('button', 'primary', item ? '고치기' : '추가');
+    ok.addEventListener('click', () => {
+      const n = toAmount(amount.value);
+      if (!n) { amount.focus(); return; }
+      const v = { type, date: date.value || today(), cat: cat.value || '기타', amount: n, memo: memo.value.trim() };
+      if (item) Object.assign(item, v); else data.ledger.push({ id: newId(), ...v });
+      ui.lgType = type;
+      changed();
+      bg.remove();
+      render();
+    });
+    const btns = el('div', 'btn-row');
+    if (item) {
+      const del = el('button', 'danger', '삭제');
+      del.addEventListener('click', () => { if (!confirm(`${item.cat} ${won(item.amount)} 내역을 지울까요?`)) return; data.ledger = data.ledger.filter((x) => x !== item); changed(); bg.remove(); render(); });
+      btns.appendChild(del);
+    }
+    const close = el('button', null, '닫기');
+    close.addEventListener('click', () => bg.remove());
+    btns.append(close, ok);
+    s.append(seg, amount, cat, memo, date, btns);
+    bg.appendChild(s);
+    bg.addEventListener('click', (e) => { if (e.target === bg) bg.remove(); });
+    document.body.appendChild(bg);
+    if (!item) amount.focus();
+  }
+  function renderLedger(main) {
+    const m = ui.month;
+    const head = el('div', 'cal-head');
+    const moveM = (n) => { const d = new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)) - 1 + n, 1); ui.month = fmt(d).slice(0, 7); render(); };
+    const prev = el('button', 'icon-btn', '◀');
+    prev.addEventListener('click', () => moveM(-1));
+    const next = el('button', 'icon-btn', '▶');
+    next.addEventListener('click', () => moveM(1));
+    head.append(prev, el('strong', null, `${m.slice(0, 4)}. ${Number(m.slice(5, 7))}`), next);
+    main.appendChild(head);
+    const list = data.ledger.filter((x) => x.date && x.date.startsWith(m));
+    const sum = (t) => list.filter((x) => x.type === t).reduce((n, x) => n + x.amount, 0);
+    const out = sum('out');
+    const inc = sum('in');
+    const cards = el('div', 'lg-sum');
+    const card = (label, v, cls) => { const c = el('div', 'lg-card ' + (cls || '')); c.append(el('span', 'muted small', label), el('strong', null, v)); return c; };
+    cards.append(card('지출', won(out), 'out'), card('수입', won(inc), 'in'));
+    const bud = Number(data.settings.budget) || 0;
+    if (bud) cards.appendChild(card('남은 예산', won(bud - out), bud - out < 0 ? 'over' : ''));
+    main.appendChild(cards);
+    const add = el('button', 'primary wide', '+ 추가');
+    add.addEventListener('click', () => ledgerSheet(null));
+    main.appendChild(add);
+    if (!list.length) { main.appendChild(el('p', 'empty', '이 달 내역이 없습니다. 위에서 금액을 넣고 Enter.')); return; }
+    const byDate = {};
+    for (const x of list) (byDate[x.date] = byDate[x.date] || []).push(x);
+    for (const ds of Object.keys(byDate).sort().reverse()) {
+      const items = byDate[ds];
+      const dayOut = items.filter((x) => x.type === 'out').reduce((n, x) => n + x.amount, 0);
+      const h = el('div', 'lg-day');
+      h.append(el('span', null, shortDate(ds)), el('span', 'muted', dayOut ? '-' + won(dayOut) : ''));
+      main.appendChild(h);
+      const ul = el('ul', 'list');
+      for (const x of items) {
+        const li = el('li', 'row click');
+        li.append(el('span', 'lg-cat', x.cat), el('span', 'tx', x.memo || ''), el('span', 'lg-amt ' + x.type, (x.type === 'out' ? '-' : '+') + won(x.amount)));
+        li.addEventListener('click', () => ledgerSheet(x));
+        ul.appendChild(li);
+      }
+      main.appendChild(ul);
+    }
+  }
+
+  // ───────── 목표 · 버킷리스트 ─────────
+  function progressBar(p) { const b = el('div', 'prog'); const f = el('div', 'prog-fill'); f.style.width = p + '%'; b.appendChild(f); return b; }
+  function renderGoal(main) {
+    const tab = ui.goalTab || 'goal';
+    const seg = el('div', 'seg');
+    for (const [k, label] of [['goal', '목표'], ['bucket', '버킷리스트']]) {
+      const b = el('button', tab === k ? 'on' : '', label);
+      b.addEventListener('click', () => { ui.goalTab = k; render(); });
+      seg.appendChild(b);
+    }
+    main.appendChild(seg);
+    const form = el('form', 'add');
+    const input = el('input');
+    input.placeholder = tab === 'goal' ? '새 목표 (예: 토익 850점, 상반기 매출 목표)' : '하고 싶은 것 (예: 제주도 한 달 살기)';
+    form.append(input, el('button', 'primary', '추가'));
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const v = input.value.trim();
+      if (!v) return;
+      if (tab === 'goal') data.goals.push({ id: newId(), title: v, due: '', steps: [], done: false, doneAt: '', category: CAT(), folder: ui.goalFolder || '' });
+      else data.bucket.push({ id: newId(), text: v, done: false, doneAt: '', folder: ui.goalFolder || '' });
+      changed();
+      render();
+    });
+    main.append(form, folderChips(tab, ui.goalFolder || '', (id) => { ui.goalFolder = id; render(); }));
+    const inF = (x) => !ui.goalFolder || x.folder === ui.goalFolder;
+    if (tab === 'bucket') {
+      const items = data.bucket.filter(inF);
+      if (!items.length) { main.appendChild(el('p', 'empty', '평생 해 보고 싶은 것들을 적어 보세요.')); return; }
+      const ul = el('ul', 'list');
+      for (const b of [...items].sort((a, c) => a.done - c.done)) {
+        const li = el('li', 'row' + (b.done ? ' done' : ''));
+        const cb = el('input');
+        cb.type = 'checkbox';
+        cb.checked = !!b.done;
+        cb.addEventListener('change', () => { b.done = cb.checked; b.doneAt = cb.checked ? today() : ''; changed(); render(); });
+        const del = el('button', 'small', '✕');
+        del.addEventListener('click', () => { if (!confirm(`"${b.text}"을(를) 지울까요?`)) return; data.bucket = data.bucket.filter((x) => x !== b); changed(); render(); });
+        li.append(cb, el('span', 'tx', b.text), el('span', 'when', b.doneAt ? shortDate(b.doneAt) : ''), del);
+        ul.appendChild(li);
+      }
+      main.appendChild(ul);
+      return;
+    }
+    const goals = data.goals.filter((g) => inCat(g) && inF(g)).sort((a, c) => a.done - c.done);
+    if (!goals.length) { main.appendChild(el('p', 'empty', '이 폴더에는 목표가 없습니다.')); return; }
+    for (const g of goals) {
+      const card = el('div', 'goal-card' + (g.done ? ' done' : ''));
+      const top = el('div', 'goal-top');
+      const cb = el('input');
+      cb.type = 'checkbox';
+      cb.checked = !!g.done;
+      cb.addEventListener('change', () => { g.done = cb.checked; g.doneAt = cb.checked ? today() : ''; changed(); render(); });
+      const title = el('strong', 'tx', g.title);
+      top.append(cb, title);
+      if (g.due) top.appendChild(el('span', 'when', shortDate(g.due)));
+      const open = el('button', 'small', ui.goalOpen === g.id ? '▾' : '▸');
+      open.addEventListener('click', () => { ui.goalOpen = ui.goalOpen === g.id ? null : g.id; render(); });
+      top.appendChild(open);
+      card.appendChild(top);
+      const n = g.steps.length;
+      const k = g.steps.filter((s) => s.done).length;
+      if (n) {
+        const pr = el('div', 'goal-prog');
+        pr.append(progressBar(Math.round(k / n * 100)), el('span', 'muted small', `달성 ${k} / ${n}`));
+        card.appendChild(pr);
+      }
+      if (ui.goalOpen === g.id) {
+        const ul = el('ul', 'steps');
+        for (const st of g.steps) {
+          const li = el('li', 'row' + (st.done ? ' done' : ''));
+          const c = el('input');
+          c.type = 'checkbox';
+          c.checked = !!st.done;
+          c.addEventListener('change', () => { st.done = c.checked; changed(); render(); });
+          const del = el('button', 'small', '✕');
+          del.addEventListener('click', () => { g.steps = g.steps.filter((x) => x !== st); changed(); render(); });
+          li.append(c, el('span', 'tx', st.text), del);
+          ul.appendChild(li);
+        }
+        card.appendChild(ul);
+        const sf = el('form', 'add');
+        const si = el('input');
+        si.placeholder = '+ 단계 추가 (Enter)';
+        sf.appendChild(si);
+        sf.addEventListener('submit', (e) => { e.preventDefault(); if (!si.value.trim()) return; g.steps.push({ id: newId(), text: si.value.trim(), done: false }); changed(); render(); });
+        const del = el('button', 'small danger', '목표 삭제');
+        del.addEventListener('click', () => { if (!confirm(`"${g.title}" 목표를 삭제할까요?`)) return; data.goals = data.goals.filter((x) => x !== g); changed(); render(); });
+        card.append(sf, del);
+      }
+      main.appendChild(card);
+    }
+  }
+
+  // ───────── 시간 기록 ─────────
+  const DAY_MS = 86400000;
+  const SEG_DEFAULT = '#e5484d';
+  const hm = (ts) => { const d = new Date(ts); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+  const segEnd = (x) => x.end || Date.now();
+  function fmtDuration(sec) {
+    const h = Math.floor(sec / 3600);
+    const m = Math.floor((sec % 3600) / 60);
+    if (h && m) return `${h}시간 ${m}분`;
+    if (h) return `${h}시간`;
+    if (m) return `${m}분`;
+    return '0분';
+  }
+  function itemsOnDay(ds) {
+    const a = toDate(ds).getTime();
+    const b = a + DAY_MS;
+    return data.timeline.filter((x) => x && x.start < b && segEnd(x) > a)
+      .map((x) => ({ x, from: Math.max(x.start, a), to: Math.min(segEnd(x), b) }))
+      .sort((p, q) => p.from - q.from);
+  }
+  function focusMsOn(ds) {
+    return itemsOnDay(ds).filter((i) => i.x.kind === 'focus' && !i.x.uncounted).reduce((n, i) => n + (i.to - i.from), 0) + (Number(data.focusAdd[ds]) || 0);
+  }
+  function segSheet(ds, x) {
+    const bg = el('div', 'sheet-bg');
+    const s = el('div', 'sheet');
+    const a = toDate(ds).getTime();
+    const running = x && !x.end;
+    const t1 = el('input');
+    t1.type = 'time';
+    const t2 = el('input');
+    t2.type = 'time';
+    let def = a + 9 * 3600000;
+    if (ds === today()) def = Math.max(a, Math.floor((Date.now() - 3600000) / 60000) * 60000);
+    t1.value = hm(x ? x.start : def);
+    t2.value = x ? (x.end ? hm(x.end) : '') : hm(Math.min(def + 3600000, a + DAY_MS - 60000));
+    t2.disabled = running;
+    const memo = el('input');
+    memo.placeholder = '무엇을 했는지 (예: 영어 단어, 보고서 작성)';
+    memo.value = x ? x.memo || '' : '';
+    const row = el('div', 'time-row');
+    row.append(t1, el('span', null, '~'), t2);
+    const ok = el('button', 'primary', x ? '고치기' : '추가');
+    ok.addEventListener('click', () => {
+      const toTs = (v) => { const [h, m] = v.split(':').map(Number); return a + (h * 60 + m) * 60000; };
+      if (!t1.value || (!running && !t2.value)) return;
+      const start = toTs(t1.value);
+      let end = running ? null : toTs(t2.value);
+      if (end !== null && end <= start) end += DAY_MS;
+      if (x) { x.start = start; if (!running) x.end = end; x.memo = memo.value.trim(); x.manual = true; }
+      else data.timeline.push({ id: newId(), kind: 'focus', start, end, color: SEG_DEFAULT, memo: memo.value.trim(), manual: true });
+      changed();
+      bg.remove();
+      render();
+    });
+    const btns = el('div', 'btn-row');
+    if (x && !running) {
+      const del = el('button', 'danger', '삭제');
+      del.addEventListener('click', () => { if (!confirm('이 구간을 시간 기록에서 지울까요?')) return; data.timeline = data.timeline.filter((y) => y !== x); changed(); bg.remove(); render(); });
+      btns.appendChild(del);
+    }
+    const close = el('button', null, '닫기');
+    close.addEventListener('click', () => bg.remove());
+    btns.append(close, ok);
+    s.append(row, memo);
+    if (running) s.appendChild(el('p', 'muted small', '스톱워치가 돌아가는 중이라 끝 시간은 아직 고칠 수 없습니다'));
+    s.appendChild(btns);
+    bg.appendChild(s);
+    bg.addEventListener('click', (e) => { if (e.target === bg) bg.remove(); });
+    document.body.appendChild(bg);
+  }
+  function renderTime(main) {
+    const d = ui.time || (ui.time = today());
+    dayHead(main, d, (x) => { ui.time = x; render(); });
+    const items = itemsOnDay(d);
+    const total = el('div', 'lg-sum');
+    const c = el('div', 'lg-card');
+    c.append(el('span', 'muted small', '집중'), el('strong', null, fmtDuration(Math.round(focusMsOn(d) / 1000))));
+    total.appendChild(c);
+    main.appendChild(total);
+    const add = el('button', 'primary wide', '+ 직접 추가');
+    add.addEventListener('click', () => segSheet(d, null));
+    main.appendChild(add);
+    if (!items.length) main.appendChild(el('p', 'empty', '이날 기록이 없습니다. 스톱워치를 쓰거나, 위의 [+ 직접 추가]로 시간을 넣을 수 있어요.'));
+    else {
+      const ul = el('ul', 'list');
+      for (const i of items) {
+        const li = el('li', 'row click');
+        const dot = el('span', 'dot');
+        dot.style.background = i.x.color || SEG_DEFAULT;
+        li.append(dot, el('span', 'when', `${hm(i.from)} ~ ${i.x.end ? hm(i.to) : '…'}`), el('span', 'tx', i.x.memo || ''), el('span', 'when', fmtDuration(Math.round((i.to - i.from) / 1000))));
+        li.addEventListener('click', () => segSheet(d, i.x));
+        ul.appendChild(li);
+      }
+      main.appendChild(ul);
+    }
+    // 하루 정리
+    const key = `${CAT()}:${d}`;
+    const ev = data.dayEval[key] || {};
+    const save = (k, v) => {
+      const cur = { ...(data.dayEval[key] || {}), [k]: v };
+      const empty = !cur.score && !['line', 'good', 'bad', 'next'].some((x) => (cur[x] || '').trim());
+      if (empty) delete data.dayEval[key]; else data.dayEval[key] = cur;
+      changed();
+    };
+    const card = el('div', 'eval-card');
+    card.appendChild(el('h3', 'sec', '📝 하루 정리'));
+    const line = el('input', 'wide-in');
+    line.placeholder = '한 줄 정리';
+    line.value = ev.line || '';
+    line.addEventListener('input', () => save('line', line.value));
+    card.append(line, el('div', 'muted small', '오늘 점수 (선택)'));
+    const scores = el('div', 'scores');
+    for (let n = 1; n <= 10; n++) {
+      const b = el('button', 'score' + (ev.score === n ? ' on' : ''), String(n));
+      b.addEventListener('click', () => { save('score', ev.score === n ? 0 : n); render(); });
+      scores.appendChild(b);
+    }
+    card.appendChild(scores);
+    for (const [k, label, ph] of [['good', '👍 잘한 점', '잘 된 것, 계속할 것'], ['bad', '🤔 아쉬운 점', '방해된 것, 고칠 것'], ['next', '➡️ 내일은', '내일 할 것 (예: 수학 2단원)']]) {
+      const ta = el('textarea', 'eval-ta');
+      ta.placeholder = ph;
+      ta.value = ev[k] || '';
+      ta.addEventListener('input', () => save(k, ta.value));
+      card.append(el('div', 'muted small', label), ta);
+    }
+    main.appendChild(card);
+  }
+
   // ───────── 시작 ─────────
   function start() {
     if (data) data = ensure(data);
@@ -565,7 +1015,7 @@
       const b = el('button', null);
       b.dataset.tab = k;
       b.append(el('span', 'ti', icon), el('span', 'tl', label));
-      b.addEventListener('click', () => { ui.tab = k; localStorage.setItem('tmw-tab', k); ui.memo = null; render(); });
+      b.addEventListener('click', () => go(k));
       tabs.appendChild(b);
     }
     $('sync').addEventListener('click', async () => { if (!signedIn()) { if (await signIn(true)) runSync(); } else runSync(); });
