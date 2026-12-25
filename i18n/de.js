@@ -941,5 +941,7 @@
 "아르누보": "Jugendstil",
 "코티지코어": "Cottagecore",
 "한국 민화": "Koreanische Volksmalerei",
-"PC와 같게": "Wie am PC"
+"PC와 같게": "Wie am PC",
+"밝기": "Helligkeit",
+"자동": "Automatisch"
 }; })(typeof window !== 'undefined' ? window : globalThis);

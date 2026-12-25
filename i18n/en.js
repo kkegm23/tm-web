@@ -941,5 +941,7 @@
 "아르누보": "Art Nouveau",
 "코티지코어": "Cottagecore",
 "한국 민화": "Korean folk painting",
-"PC와 같게": "Same as PC"
+"PC와 같게": "Same as PC",
+"밝기": "Brightness",
+"자동": "Auto"
 }; })(typeof window !== 'undefined' ? window : globalThis);

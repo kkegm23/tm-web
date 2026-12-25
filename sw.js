@@ -1,5 +1,5 @@
 // 화면 파일만 저장해 두어 인터넷이 약해도 열리게 (기록은 앱이 따로 보관)
-const CACHE = 'tmw-v10';
+const CACHE = 'tmw-v11';
 const FILES = ['./', 'index.html', 'app.css', 'app.js', 'config.js', 'sync-merge.js', 'i18n/i18n.js', 'i18n/en.js', 'i18n/ja.js', 'i18n/zh.js', 'i18n/es.js', 'i18n/de.js', 'i18n/ru.js', 'icon-192.png', 'icon-512.png', 'manifest.webmanifest'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });

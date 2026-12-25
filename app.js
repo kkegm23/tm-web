@@ -1094,14 +1094,6 @@
       const lrow = el('label', 'sheet-row');
       lrow.append(el('span', null, '언어'), lang);
       s.appendChild(lrow);
-      s.appendChild(el('h3', null, '화면'));
-      const seg = el('div', 'seg');
-      for (const [k, label] of [['auto', '기기 설정 따라가기'], ['light', '밝게'], ['dark', '어둡게']]) {
-        const b = el('button', view.theme === k ? 'on' : '', label);
-        b.addEventListener('click', () => { view.theme = k; saveView(); applyView(); draw(); });
-        seg.appendChild(b);
-      }
-      s.appendChild(seg);
       s.appendChild(el('h3', null, '테마'));
       const ct = curTheme();
       if (!ui.themeCat) ui.themeCat = ct ? ct.cat : (THEME_CATS[0] || [''])[0];
@@ -1145,6 +1137,14 @@
         sw.appendChild(b);
       }
       s.appendChild(sw);
+      // 밝기 (테마와 별개): 자동 = 핸드폰의 밝게/어둡게 설정을 따름
+      const brow = el('label', 'sheet-row');
+      const bsel = el('select');
+      for (const [k, label] of [['auto', '자동'], ['light', '밝게'], ['dark', '어둡게']]) bsel.appendChild(new Option(label, k));
+      bsel.value = view.theme;
+      bsel.addEventListener('change', () => { view.theme = bsel.value; saveView(); applyView(); draw(); });
+      brow.append(el('span', null, '밝기'), bsel);
+      s.appendChild(brow);
       s.appendChild(el('h3', null, '아래 탭'));
       const picks = el('div', 'tab-picks');
       for (const [k, icon, label] of ALL) {
