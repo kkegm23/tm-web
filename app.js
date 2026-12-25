@@ -132,7 +132,7 @@
       const base = load(LS.base);
       const local = tmSync.forSync(data || {});
       let merged = local;
-      if (remote) merged = data ? tmSync.merge3(base ? tmSync.forSync(base) : undefined, local, tmSync.forSync(remote)) : remote;
+      if (remote) merged = data ? tmSync.syncMerge(base ? tmSync.forSync(base) : undefined, local, tmSync.forSync(remote)) : remote;
       const localChanged = !tmSync.eq(merged, local) || !data;
       if (localChanged && editing()) { sync.busy = false; sync.timer = setTimeout(runSync, 2500); setSync('wait'); return; }
       if (localChanged) { data = ensure(tmSync.withLocal(JSON.parse(JSON.stringify(merged)), data)); store(LS.data, data); render(); }
@@ -1018,16 +1018,57 @@
   const hexRgb = (h) => { const n = parseInt(String(h).replace('#', ''), 16) || 0; return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
   const mix = (h, t) => '#' + hexRgb(h).map((v) => Math.round(v * (1 - t)).toString(16).padStart(2, '0')).join('');
   function isDark() { return view.theme === 'dark' || (view.theme === 'auto' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches); }
+  // 테마 (PC와 같은 81개): 'pc' = PC에서 고른 테마 따라가기, '' = 없음
+  const THEMES = (window.TM_THEMES && window.TM_THEMES.list) || [];
+  const THEME_CATS = (window.TM_THEMES && window.TM_THEMES.cats) || [];
+  const pcTheme = () => (data && data.settings && data.settings.theme) || {};
+  function curTheme() {
+    const k = view.deco === undefined || view.deco === 'pc' ? pcTheme().deco : view.deco;
+    return THEMES.find((t) => t.k === k) || null;
+  }
+  const stickerUrl = (t, i) => `deco/${t.k}/${i}.webp`;
+  function stickerLayout(t) {
+    const out = [];
+    const fit = (i, h, cap) => { const [sw, sh] = (t.sz || [])[i] || [1, 1]; let w = h * sw / sh; if (w > cap) { h = h * cap / w; w = cap; } return { w: Math.round(w), h: Math.round(h) }; };
+    const row = (items, side, start) => {
+      let x = start;
+      for (const [i, h, cap] of items) {
+        if (i >= (t.n || 0)) continue;
+        const f = fit(i, h, cap);
+        out.push({ i, w: f.w, h: f.h, pos: `${side} ${x}px bottom 76px` });
+        x += f.w + 10;
+      }
+    };
+    row([[0, 92, 120], [6, 38, 54]], 'right', 10);
+    row([[1, 62, 86], [2, 40, 56]], 'left', 10);
+    return out;
+  }
   function applyView() {
     const root = document.documentElement;
     if (view.theme === 'auto') delete root.dataset.theme; else root.dataset.theme = view.theme;
-    const c = view.color || (data && data.settings && data.settings.theme && data.settings.theme.personal) || '#2e9e6b';
+    const t = curTheme();
+    const c = view.color || (t ? t.a1 : pcTheme().personal) || '#2e9e6b';
     const [r, g, b] = hexRgb(c);
+    const head = t && !view.color ? (isDark() ? mix(t.head, 0.35) : t.head) : mix(c, 0.33);
     root.style.setProperty('--accent', c);
-    root.style.setProperty('--accent-d', mix(c, 0.33));
+    root.style.setProperty('--accent-d', head);
     root.style.setProperty('--accent-bg', `rgba(${r}, ${g}, ${b}, ${isDark() ? 0.22 : 0.12})`);
+    const follow = view.deco === undefined || view.deco === 'pc';
+    const colorOnly = !t && (view.color ? true : follow && pcTheme().colorTheme);
+    const toward = (h, to, k) => { const A = hexRgb(h); const B = hexRgb(to); return '#' + A.map((v, i) => Math.round(v + (B[i] - v) * k).toString(16).padStart(2, '0')).join(''); };
+    if (t) root.style.setProperty('--bg', isDark() ? t.dbg : t.bg);
+    else if (colorOnly) root.style.setProperty('--bg', isDark() ? toward(c, '#17191c', 0.88) : toward(c, '#ffffff', 0.86));
+    else root.style.removeProperty('--bg');
+    const main = $('main');
+    if (main) {
+      const L = t ? stickerLayout(t) : [];
+      main.style.backgroundImage = L.map((x) => `url("${stickerUrl(t, x.i)}")`).join(', ');
+      main.style.backgroundPosition = L.map((x) => x.pos).join(', ');
+      main.style.backgroundSize = L.map((x) => `${x.w}px ${x.h}px`).join(', ');
+      main.style.backgroundRepeat = 'no-repeat';
+    }
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.content = mix(c, 0.33);
+    if (meta) meta.content = head;
   }
   function buildTabs() {
     const tabs = $('tabs');
@@ -1061,13 +1102,46 @@
         seg.appendChild(b);
       }
       s.appendChild(seg);
+      s.appendChild(el('h3', null, '테마'));
+      const ct = curTheme();
+      if (!ui.themeCat) ui.themeCat = ct ? ct.cat : (THEME_CATS[0] || [''])[0];
+      const cats = el('div', 'chips');
+      for (const [ck, cn] of THEME_CATS) {
+        const b = el('button', 'chip' + (ui.themeCat === ck ? ' on' : ''), cn);
+        b.addEventListener('click', () => { ui.themeCat = ck; draw(); });
+        cats.appendChild(b);
+      }
+      s.appendChild(cats);
+      const grid = el('div', 'theme-grid');
+      const card = (key, label, t) => {
+        const on = (view.deco === undefined ? 'pc' : view.deco) === key;
+        const b = el('button', 'theme-card' + (on ? ' on' : ''));
+        const pv = el('div', 'tc-prev');
+        if (t) {
+          pv.style.background = t.bg;
+          const hd = el('div', 'tc-head');
+          hd.style.background = t.head;
+          const im = document.createElement('img');
+          im.src = stickerUrl(t, 0);
+          im.alt = '';
+          im.loading = 'lazy';
+          pv.append(hd, im);
+        } else pv.appendChild(el('span', 'tc-mark', key === 'pc' ? '🖥' : '✕'));
+        b.append(pv, el('span', 'tc-name', label));
+        b.addEventListener('click', () => { view.deco = key; view.color = ''; saveView(); applyView(); draw(); });
+        grid.appendChild(b);
+      };
+      card('pc', 'PC와 같게', null);
+      card('', '없음', null);
+      for (const t of THEMES.filter((x) => x.cat === ui.themeCat)) card(t.k, t.name, t);
+      s.appendChild(grid);
       s.appendChild(el('h3', null, '테마 색'));
       const sw = el('div', 'swatches');
       const curC = view.color || (data && data.settings.theme && data.settings.theme.personal) || '#2e9e6b';
       for (const c of PRESETS) {
-        const b = el('button', 'swatch' + (curC.toLowerCase() === c ? ' on' : ''));
+        const b = el('button', 'swatch' + (!curTheme() && curC.toLowerCase() === c ? ' on' : ''));
         b.style.background = c;
-        b.addEventListener('click', () => { view.color = c; saveView(); applyView(); draw(); });
+        b.addEventListener('click', () => { view.color = c; view.deco = ''; saveView(); applyView(); draw(); });
         sw.appendChild(b);
       }
       s.appendChild(sw);

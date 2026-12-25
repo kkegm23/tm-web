@@ -19,7 +19,8 @@
     return true;
   }
   const idList = (arr) => Array.isArray(arr) && arr.length > 0 && arr.every((x) => isObj(x) && x.id != null);
-  function merge3(b, l, r) {
+  // pr: 둘 다 고친 칸에서 드라이브 쪽을 쓸지 (이 기기가 처음 동기화할 때)
+  function merge3(b, l, r, pr) {
     if (eq(l, r)) return l;
     if (eq(b, l)) return r; // 이 기기는 그대로 → 드라이브 쪽
     if (eq(b, r)) return l; // 드라이브는 그대로 → 이 기기 쪽
@@ -31,7 +32,7 @@
       const out = {};
       const keys = [...new Set([...Object.keys(l), ...Object.keys(r)])];
       for (const k of keys) {
-        const v = merge3(bo[k], l[k], r[k]);
+        const v = merge3(bo[k], l[k], r[k], pr);
         if (v !== undefined) out[k] = v;
       }
       return out;
@@ -53,7 +54,7 @@
         for (const x of r) if (!order.includes(x.id)) order.push(x.id);
         const out = [];
         for (const id of order) {
-          const v = merge3(bm.get(id), lm.get(id), rm.get(id));
+          const v = merge3(bm.get(id), lm.get(id), rm.get(id), pr);
           if (v !== undefined) out.push(v);
         }
         return out;
@@ -64,9 +65,25 @@
         const removed = bArr.filter((x) => !r.includes(x));
         return [...l.filter((x) => !removed.includes(x)), ...added];
       }
-      return l;
+      return pr ? r : l;
     }
-    return l;
+    return pr ? r : l;
+  }
+  // 이 기기에 직접 쓴 기록이 하나도 없는지 (처음 설치해서 기본 화면만 있는 상태)
+  function isFresh(d) {
+    if (!d) return true;
+    const arr = ['todos', 'memos', 'habits', 'ledger', 'goals', 'bucket', 'timeline', 'records'];
+    const obj = ['diary', 'journals', 'dayEval'];
+    return arr.every((k) => !(Array.isArray(d[k]) && d[k].length)) && obj.every((k) => !(d[k] && Object.keys(d[k]).length));
+  }
+  // 동기화 한 번: base 가 없으면(이 기기의 첫 동기화) 드라이브 쪽을 우선
+  function syncMerge(base, local, remote) {
+    if (remote === undefined || remote === null) return local;
+    if (!base) {
+      if (isFresh(local)) return remote;
+      return merge3(undefined, local, remote, true);
+    }
+    return merge3(base, local, remote, false);
   }
   // 동기화하지 않는 기기별 설정 (링크 열 브라우저 등)
   const LOCAL_SETTINGS = ['browser'];
@@ -83,7 +100,7 @@
     }
     return out;
   }
-  const api = { eq, merge3, forSync, withLocal };
+  const api = { eq, merge3, forSync, withLocal, syncMerge, isFresh };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   g.tmSync = api;
 })(typeof window !== 'undefined' ? window : globalThis);

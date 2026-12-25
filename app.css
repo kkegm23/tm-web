@@ -153,3 +153,15 @@ main { flex: 1; overflow: auto; padding: 14px 14px 90px; }
 .tab-pick .ord { display: inline-block; min-width: 16px; margin-right: 4px; font-weight: 700; }
 .sheet-row > span { white-space: nowrap; }
 .tab-pick.on, .chip.on { color: var(--text); }
+main { background-repeat: no-repeat; }
+.theme-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.theme-card { display: flex; flex-direction: column; gap: 4px; padding: 4px; border-radius: 10px; font-size: 12px; background: var(--surface); }
+.theme-card.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.tc-prev { position: relative; height: 56px; border-radius: 7px; overflow: hidden; border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; }
+.tc-head { position: absolute; left: 0; right: 0; top: 0; height: 10px; }
+.tc-prev img { position: absolute; right: 4px; bottom: 3px; height: 38px; width: auto; max-width: 70%; object-fit: contain; }
+.tc-mark { color: var(--muted); font-size: 18px; }
+.tc-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sheet .chips { flex: none; flex-wrap: wrap; overflow: visible; }
+.sheet .theme-grid, .sheet .swatches, .sheet .tab-picks, .sheet .seg { flex: none; }
+.sheet .theme-card { flex: none; }
